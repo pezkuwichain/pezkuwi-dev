@@ -31,13 +31,32 @@ import { withoutExportAllFix } from './eslint.typeExports.js';
 /**
  * eslint-plugin-header declares no options schema, and eslint 9+ rejects
  * options for a rule without one. `schema: false` is how a rule says it
- * validates its own options; the rule itself is unchanged.
+ * validates its own options.
+ *
+ * The rule reports at `Program.loc`. Up to @typescript-eslint/parser 8.71 the
+ * Program node started at the first token, after the leading comments, so a
+ * generated file's `/* eslint-disable *\/` covered the report. From 8.72 the
+ * Program node spans the whole file and the report lands on 1:1, before that
+ * directive. Reporting at the first token keeps the location the rule was
+ * written against, whichever parser produced the AST.
  */
 const headerPluginFixed = {
   ...headerPlugin,
   rules: {
     header: {
       ...headerPlugin.rules.header,
+      /** @param {any} context */
+      create (context) {
+        const ast = context.sourceCode.ast;
+        const loc = ast.tokens.length ? ast.tokens[0].loc : ast.loc;
+
+        return headerPlugin.rules.header.create(Object.create(context, {
+          report: {
+            /** @param {any} descriptor */
+            value: (descriptor) => context.report({ ...descriptor, loc })
+          }
+        }));
+      },
       meta: { ...headerPlugin.rules.header.meta, schema: false }
     }
   }
